@@ -23,12 +23,16 @@ HEADER = ("ID", "Memo", "Amount")
 def _draw_grid(pdf, header=HEADER, rows=(("00017", "Stock | West", "-6.25"),),
                *, y=700, fault=None):
     xs = (36, 120, 360, 450)
+    if fault == "open_right":
+        xs += (525,)
     all_rows = [header, *rows]
     bottom = y - 28 * len(all_rows)
-    for row_number in range(len(all_rows) + 1):
+    horizontal_count = len(all_rows) if fault == "open_bottom" else len(all_rows) + 1
+    for row_number in range(horizontal_count):
         height = y - 28 * row_number
         pdf.line(xs[0], height, xs[-1], height)
-    for x in xs:
+    verticals = xs[:-1] if fault == "open_right" else xs
+    for x in verticals:
         top = y - 28 if fault == "merged" and x == xs[1] else y
         pdf.line(x, bottom, x, top)
     for row_number, row in enumerate(all_rows):
@@ -37,6 +41,13 @@ def _draw_grid(pdf, header=HEADER, rows=(("00017", "Stock | West", "-6.25"),),
             if fault == "crossing" and row_number == 1 and col == 0:
                 start = xs[1] - 2
             pdf.drawString(start, y - 28 * row_number - 18, value)
+
+
+def _grid_with_subtotal(pdf, subtotal, rows):
+    _draw_grid(pdf, rows=rows)
+    pdf.line(36, 600, 450, 600)
+    pdf.drawString(42, 581, "Subtotal")
+    pdf.drawString(366, 581, subtotal)
 
 
 def _make_pdf(*pages):
@@ -59,11 +70,11 @@ async def _convert(pdf, **opts):
 @pytest.mark.asyncio
 async def test_extract_consistent_tables_as_one_csv_with_source_page():
     pdf = _make_pdf(
-        lambda page: _draw_grid(page, rows=(
+        lambda page: _grid_with_subtotal(page, "35.25", (
             ("00017", 'Crédit | West, "Bin 7"', "-6.25"),
             ("00018", "", "41.50"),
         )),
-        lambda page: _draw_grid(page, rows=(
+        lambda page: _grid_with_subtotal(page, "40.75", (
             ("00019", "Recount", "+42.75"),
             ("00020", "", "-2.00"),
         )),
@@ -102,6 +113,16 @@ def _unmapped_cid_font(pdf):
     _draw_grid(pdf, rows=(("00017", "報表", "-6.25"),))
 
 
+def _open_bottom(pdf):
+    _draw_grid(pdf, rows=(("00017", "Stock | West", "-6.25"), ("00018", "New", "4.00")),
+               fault="open_bottom")
+
+
+def _open_right(pdf):
+    _draw_grid(pdf, header=(*HEADER, "Variance"),
+               rows=(("00017", "Stock | West", "-6.25", "4.00"),), fault="open_right")
+
+
 def _multiple_tables(pdf):
     _draw_grid(pdf)
     _draw_grid(pdf, y=600)
@@ -118,6 +139,8 @@ def _multiple_tables(pdf):
     (lambda pdf: _draw_grid(pdf, fault="merged"), "rectangular grid"),
     (lambda pdf: _draw_grid(pdf, fault="crossing"), "crosses a cell border"),
     (_multiple_tables, "exactly one ruled table"),
+    (_open_bottom, "grid rules continue beyond"),
+    (_open_right, "grid rules continue beyond"),
     (_raster_page, "without raster images"),
     (_mixed_page, "without raster images"),
     (_unmapped_cid_font, "no usable Unicode mapping"),

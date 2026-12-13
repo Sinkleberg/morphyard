@@ -15,6 +15,7 @@ _SOURCE_PAGE = "source_page"
 _MAX_PAGES = 100
 _MAX_EDGES_PER_PAGE = 200
 _MAX_CHARS_PER_PAGE = 20_000
+_GRID_TOLERANCE = 1  # PDF points
 
 
 class PdfTablesEngine(ConversionEngine):
@@ -123,8 +124,11 @@ def _read_page(page, checkpoint, unmapped_cid_fonts: set[str]) -> list[list[str]
         raise _failed(prefix + "too many vector edges or text characters.")
     checkpoint()
 
-    finder = page.debug_tablefinder({"snap_tolerance": 1, "join_tolerance": 1,
-                                     "intersection_tolerance": 1})
+    finder = page.debug_tablefinder({
+        "snap_tolerance": _GRID_TOLERANCE,
+        "join_tolerance": _GRID_TOLERANCE,
+        "intersection_tolerance": _GRID_TOLERANCE,
+    })
     if len(finder.tables) != 1:
         raise _failed(prefix + "expected exactly one ruled table.")
     table = finder.tables[0]
@@ -135,6 +139,8 @@ def _read_page(page, checkpoint, unmapped_cid_fonts: set[str]) -> list[list[str]
             for (left, right), (top, bottom) in product(pairwise(xs), pairwise(ys))}
     if (len(xs) < 3 or len(ys) < 3 or cells != grid or len(finder.cells) != len(cells)):
         raise _failed(prefix + "expected one complete rectangular grid without merged cells.")
+    if _grid_has_dangling_rules(finder.edges, xs, ys):
+        raise _failed(prefix + "grid rules continue beyond the closed cells.")
     if not _contains(page.cropbox, table.bbox):
         raise _failed(prefix + "the table extends outside the visible page.")
 
@@ -159,6 +165,24 @@ def _read_page(page, checkpoint, unmapped_cid_fonts: set[str]) -> list[list[str]
     if not any(value for row in body for value in row):
         raise _failed(prefix + "the table has no selectable data rows.")
     return rows
+
+
+def _grid_has_dangling_rules(edges, xs, ys) -> bool:
+    # A table finder reports only closed cells. A continuation of one of
+    # their rules can mark an open last row or outer column, even when those
+    # closed cells by themselves form a complete rectangle.
+    def extends(start, end, boundaries) -> bool:
+        before = boundaries[0] - _GRID_TOLERANCE
+        beyond = boundaries[-1] + _GRID_TOLERANCE
+        return start < before <= end or start <= beyond < end
+
+    for edge in edges:
+        if edge["orientation"] == "v":
+            if edge["x0"] in xs and extends(edge["top"], edge["bottom"], ys):
+                return True
+        elif edge["top"] in ys and extends(edge["x0"], edge["x1"], xs):
+            return True
+    return False
 
 
 def _contains(outer, inner) -> bool:

@@ -170,6 +170,7 @@ def build_pdf_table_fixture(
     pdf.drawString(42, 683, "部門")
     pdf.drawString(186, 683, "調整金額")
     pdf.drawString(42, 655, NEEDLE)
+    pdf.setFont("Helvetica", 11)
     pdf.drawString(186, 655, "-120")
     pdf.save()
     return output.getvalue()
